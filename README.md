@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/game%20files-not%20included-b4472f" alt="Game files not included">
 </p>
 
-A native Windows port of **Jumanji** for the PlayStation 2 (Europe, **SLES-54382**), made by static recompilation. The game's own code is
+A native Windows PC port of **Jumanji** for the PlayStation 2 (PS2, Europe / PAL, **SLES-54382**), made by static recompilation (a "recomp"). The game's own code is
 translated to C++ and compiled for your PC, so this is not a PS2 emulator with a game inside it, and it needs no BIOS.
 
 > [!IMPORTANT]
