@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-label="Jumanji PS2 Recomp, native Windows port, made by fenomp">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f3a27"/><stop offset="1" stop-color="#0e1410"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3cf6b"/><stop offset="1" stop-color="#b07f22"/></linearGradient>
+    <path id="leaf" d="M0 0C30-46 96-58 150-34 112 18 48 34 0 0Z"/>
+  </defs>
+  <rect width="1200" height="300" rx="18" fill="url(#bg)"/>
+  <g fill="#2f5c3a">
+    <use href="#leaf" transform="translate(-20 60) rotate(-24) scale(1.5)"/><use href="#leaf" transform="translate(-30 190) rotate(20) scale(1.6)"/>
+    <use href="#leaf" transform="translate(1220 60) rotate(204) scale(1.5 -1.5)"/><use href="#leaf" transform="translate(1230 190) rotate(160) scale(1.6 -1.6)"/>
+  </g>
+  <g fill="#3f7a4c" opacity=".85">
+    <use href="#leaf" transform="translate(-20 310) rotate(-32) scale(1.5)"/><use href="#leaf" transform="translate(1220 310) rotate(212) scale(1.5 -1.5)"/>
+  </g>
+  <text x="600" y="146" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="92" font-weight="700" letter-spacing="3" fill="url(#gold)">Jumanji PS2 Recomp</text>
+  <text x="600" y="198" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="27" fill="#e8eee2">The PlayStation 2 game, recompiled into a native Windows program</text>
+  <text x="600" y="244" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="21" font-weight="600" fill="#d6aa3e">Made by fenomp</text>
+</svg>

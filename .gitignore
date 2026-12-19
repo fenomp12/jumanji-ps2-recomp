@@ -1,0 +1,33 @@
+# Nothing of the game ever goes into this repository: no disc image, no file from it, no code made from it.
+*.iso
+*.bin
+*.cue
+*.img
+*.chd
+*.cso
+*.elf
+*.82
+*.AIF
+*.IRX
+*.ps2
+*.state
+*.sav
+/disc/
+/game/
+/tools/ps2-native-recomp/games/
+/tools/ps2-native-recomp/generated/
+
+# Built things (the zip is on the Releases page)
+*.exe
+*.dll
+*.o
+*.obj
+*.a
+*.zip
+/dist/
+/update/
+/tools/ps2-native-recomp/build/
+/tools/ps2-native-recomp/third_party/
+launcher.ini
+*.log
+__pycache__/

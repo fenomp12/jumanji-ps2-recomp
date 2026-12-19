@@ -1,0 +1,5 @@
+# Fast settings. A PS2_ variable set outside this file (the launcher does that) wins over it.
+PS2_GPU_TRUSTED=1
+PS2_TILE_THREAD=1
+PS2_GPU_SUBMIT_THREAD=1
+PS2_PRESENT_MODE=mailbox

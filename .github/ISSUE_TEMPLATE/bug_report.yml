@@ -1,0 +1,22 @@
+name: Something is wrong
+description: A crash, a wrong picture, missing sound or low speed
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please don't attach or ask for game files, disc images or save states.
+  - type: textarea
+    id: what
+    attributes: { label: What happens, description: And where in the game. A screenshot helps. }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Version, description: At the bottom left of the launcher, placeholder: 1.0.0 }
+    validations: { required: true }
+  - type: input
+    id: pc
+    attributes: { label: Your PC, description: Windows version, processor and graphics card }
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes: { label: Last game log, description: "Launcher, Play page, Last game log. Look through it before pasting: it can hold folder names.", render: text }
