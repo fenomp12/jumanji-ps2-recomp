@@ -7,8 +7,10 @@
 #include "dispatch_cache.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <fstream>
 #include <set>
@@ -513,6 +515,118 @@ void call_quiet(Cpu &c, std::uint32_t target, std::uint32_t depth) {
     [[clang::musttail]] return interpret_from(c, target, depth);
 }
 
+// Jumanji (SLES-54382), the maze minigame ("State_MazeCraze"): its update moves the players, the lions and the hunter a whole number of
+// pixels per picture and never looks at the time step, so at 120 pictures a second it ran 2.4 times too fast. It has to stay on whole
+// pixels (it turns on exact tile corners), so it is run 50 times a second, as on the console, whatever the picture rate is, and the
+// sprites are drawn in between their last two positions. The other minigames use the time step.
+namespace maze {
+
+constexpr std::uint32_t kUpdate = 0x0013D540u;
+constexpr float kStep = 1.0f / 50.0f;
+
+struct Row { std::uint32_t base; int count; };
+constexpr Row kSprites[] = {{0x00224FF8u, 8}, {0x002251B0u, 8}, {0x00225390u, 9}};   // players, lions, hunter: 36 bytes a sprite
+constexpr int kCount = 8 + 8 + 9;
+constexpr std::uint32_t kSize = 36, kX = 24, kY = 28, kShown = 32;
+
+struct Spot { float x = 0, y = 0; bool shown = false; };
+Spot g_before[kCount], g_now[kCount];
+std::uint32_t g_drawn[kCount][2];   // what was written for the drawing, to see whether somebody else moved the sprite since
+bool g_moved[kCount];
+float g_time = 0;                   // game time not yet run as steps
+
+float ldf(std::uint32_t a) { const std::uint32_t v = ld32(a); float f; std::memcpy(&f, &v, 4); return f; }
+std::uint32_t bits(float f) { std::uint32_t v; std::memcpy(&v, &f, 4); return v; }
+
+template <class F> void each(F f) {
+    int n = 0;
+    for (const Row &r : kSprites)
+        for (int i = 0; i < r.count; ++i) f(n++, r.base + static_cast<std::uint32_t>(i) * kSize);
+}
+
+// The real positions back in place of the drawn ones
+void put_back() {
+    each([](int n, std::uint32_t a) {
+        if (g_moved[n] && ld32(a + kX) == g_drawn[n][0] && ld32(a + kY) == g_drawn[n][1]) {
+            st32(a + kX, bits(g_now[n].x));
+            st32(a + kY, bits(g_now[n].y));
+        }
+        g_moved[n] = false;
+    });
+}
+
+void read_spots(Spot (&to)[kCount]) {
+    each([&](int n, std::uint32_t a) { to[n] = {ldf(a + kX), ldf(a + kY), ld32(a + kShown) == 1u}; });
+}
+
+void draw_between(float part) {
+    if (part >= 0.999f) return;
+    each([&](int n, std::uint32_t a) {
+        const Spot &from = g_before[n], &to = g_now[n];
+        const float dx = to.x - from.x, dy = to.y - from.y;
+        // a longer way than a step is a sprite put somewhere else (start, caught, respawn)
+        if (!from.shown || !to.shown || (dx == 0 && dy == 0) || !(std::fabs(dx) <= 12.0f && std::fabs(dy) <= 12.0f)) return;
+        g_drawn[n][0] = bits(from.x + dx * part);
+        g_drawn[n][1] = bits(from.y + dy * part);
+        st32(a + kX, g_drawn[n][0]);
+        st32(a + kY, g_drawn[n][1]);
+        g_moved[n] = true;
+    });
+}
+
+bool here() { return ld32(kUpdate) == 0x27BDFFF0u && ld32(kUpdate + 8u) == 0x0C04CFA8u; }   // addiu sp,sp,-16 / jal 133EA0
+
+// A step may be cut in the middle (another thread runs, and the rest comes later through dispatch()), so what follows it hangs on the
+// address it returns to: kAfter is below the program, dispatch() finds no code there and calls after().
+constexpr std::uint32_t kBack = 0x00104034u, kAfter = 0x000FFF00u;
+std::uint32_t g_clock = 0, g_was[3];
+
+void draw(float dt) {
+    // At a multiple of 50 the pictures fall on the steps, so the last one before the next step can show the newest position
+    const float per = kStep / dt, whole = std::round(per);
+    draw_between(g_time / kStep + (std::fabs(per - whole) < 0.01f ? 1.0f / whole : 0.0f));
+}
+
+void after(Cpu &c) {
+    if (g_clock) {
+        for (std::uint32_t i = 0; i < 3; ++i) st32(g_clock + 1872u + i * 4u, g_was[i]);
+        read_spots(g_now);
+        draw(ldf(g_clock + 1872u));
+        g_clock = 0;
+    }
+    c.r[31].sd[0] = static_cast<std::int32_t>(kBack);
+    c.pc = kBack;
+}
+
+void update(Cpu &c, std::uint32_t depth) {
+    const std::uint32_t clock = ld32(0x0025E5E4u);
+    const float dt = ldf(clock + 1872u);
+    put_back();
+    g_clock = 0;
+    if (!(dt > 0.0005f && dt < kStep * 0.999f) || c.r[31].w[0] != kBack) {   // 50 pictures a second or fewer: as the game does it
+        g_time = 0;
+        return dispatch(c, 0, depth);
+    }
+    g_time += dt;
+    if (g_time < kStep - 0.0002f) {   // a hair early rather than late: 1/100 + 1/100 may come out just under 1/50
+        c.r[2].d[0] = 1;              // what the update returns
+        c.pc = kBack;
+        return draw(dt);
+    }
+    g_time = std::max(0.0f, g_time - kStep);
+    for (std::uint32_t i = 0; i < 3; ++i) g_was[i] = ld32(clock + 1872u + i * 4u);
+    g_clock = clock;
+    st32(clock + 1872u, bits(kStep));
+    st32(clock + 1876u, bits(kStep * 60.0f));
+    st32(clock + 1880u, bits(kStep * 50.0f));
+    read_spots(g_before);
+    c.r[31].sd[0] = static_cast<std::int32_t>(kAfter);
+    dispatch(c, 0, depth);
+    if (c.pc == kAfter) after(c);
+}
+
+}
+
 void delay_slot_at(Cpu &c, std::uint32_t to);   // interp.cpp
 
 void dispatch(Cpu &c, std::uint32_t entry, std::uint32_t depth) {
@@ -527,6 +641,10 @@ void dispatch(Cpu &c, std::uint32_t entry, std::uint32_t depth) {
     const UnitInfo *u = unit_for(pc);
     const std::uint16_t id = u ? u->entries[(pc - u->base) >> 2] : 0;
     if (!id) {
+        if (pc == maze::kAfter) {
+            maze::after(c);
+            [[clang::musttail]] return dispatch(c, 0u, depth);
+        }
         for (bool translated = false;; translated = true) {
             if (const Instance *m = instance_for(pc, true)) {
                 const std::uint32_t base = m->base;
@@ -560,6 +678,7 @@ void dispatch(Cpu &c, std::uint32_t entry, std::uint32_t depth) {
 void call(Cpu &c, std::uint32_t target, std::uint32_t depth) {
     c.pc = target;
     if (depth >= kMaxDepth) return;
+    if (target == maze::kUpdate && maze::here()) [[unlikely]] return maze::update(c, depth);
     [[clang::musttail]] return dispatch(c, 0, depth);
 }
 

@@ -29,7 +29,7 @@ namespace JumanjiLauncher
 
     static class Updater
     {
-        public const string Current = "1.0.0";  // (the one place with the version: make_release.py and publish.py read it from here)
+        public const string Current = "1.0.1";  // (the one place with the version: make_release.py and publish.py read it from here)
         public const string Repository = "fenomp12/jumanji-ps2-recomp";
         public const string Asset = "JumanjiRecomp.zip";
         public const string Page = "https://github.com/" + Repository;

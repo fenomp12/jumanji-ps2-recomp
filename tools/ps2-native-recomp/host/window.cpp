@@ -1811,7 +1811,7 @@ bool audio_paced() {
     return on;
 }
 
-constexpr double kSteerMs = 90.0;  // the sound the clock-paced game keeps waiting for the device: enough that a device taking large blocks does not dip it under the stretcher's gap guard (~45 ms with a 20 ms frame), which would stretch the sound for no reason
+constexpr double kSteerMs = 105.0;  // the sound the clock-paced game keeps waiting for the device: enough that a device taking large blocks does not dip it under the stretcher's gap guard (~45 ms with a 20 ms frame), which would stretch the sound for no reason
 
 // Waits until the performance counter reaches `target`: sleeps while more than 2 ms are left, then spins, for a frame edge within
 // a few microseconds (SDL_Delay alone wakes up to a millisecond late, which is the unevenness this is meant to remove).
@@ -1841,6 +1841,49 @@ void wait_until(std::uint64_t target) {
     }
 }
 
+// Jumanji Recomp: what adapt_rate() (below) and drop_rate() know about the scene
+struct Adapt {
+    int slow = 0, good = 0, hold = 8, skip = 3;
+    double failed = 0.0;  // the busiest thread's work per refresh in the scene that was too much
+} g_adapt;
+constexpr int kRateSteps[] = {30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, 100, 110, 120, 132, 144, 165, 180, 200, 220, 240};
+
+// The quick way down of PS2_ADAPT_HZ=1, called for every picture with the time it took without the waiting. adapt_rate() looks once a second and
+// wants two bad seconds: until then the sound was drawn out, which was heard whenever the whole board came into view (entering the game,
+// back from a minigame). Here the rate goes down after a few pictures, while the sound that is waiting still covers them. One long picture
+// (a file read) is not a slow scene: the middle one of the last pictures has to be too long as well.
+void drop_rate(double work) {
+    constexpr int kLast = 4;
+    static double last[kLast] = {}, debt = 0.0;
+    static int count = 0;
+    const double rate = ps2::refresh_rate(), period = 1.0 / rate;
+    if (!jr::live().adapt || g_menu.is_open() || rate <= kRateSteps[0]) {
+        count = 0;
+        debt = 0.0;
+        return;
+    }
+    debt = std::clamp(debt + work - period, 0.0, 0.1);
+    last[count++ % kLast] = work;
+    if (count < kLast || debt < std::max(0.010, period * 0.8)) return;
+    double sorted[kLast];
+    std::copy(std::begin(last), std::end(last), sorted);
+    std::sort(std::begin(sorted), std::end(sorted));
+    if (sorted[kLast / 2 - 1] < period) return;
+    double sum = 0.0;
+    for (int i = 0; i < kLast - 1; ++i) sum += sorted[i];
+    const double each = std::max(sum / (kLast - 1), period * 1.02);
+    int to = kRateSteps[0];
+    for (const int v : kRateSteps)  // half at most: the first pictures of a scene are the slowest
+        if ((v <= 0.92 / each || v <= rate * 0.5) && v < rate) to = v;
+    count = 0;
+    debt = 0.0;
+    g_adapt.slow = g_adapt.good = 0;
+    g_adapt.skip = 1;
+    g_adapt.hold = std::min(g_adapt.hold * 2, 60);
+    g_adapt.failed = each;
+    ps2::request_refresh_rate(static_cast<unsigned>(to));
+}
+
 void pace() {
     if (no_limit()) return;
     // Jumanji Recomp: PS2_SPEED (the launcher's speed limit): the clock alone paces the game at that share of the console's rate
@@ -1862,8 +1905,13 @@ void pace() {
     if (g_audio && !audio_paced() && !stuck) {
         g_pipe->frame(audio_seconds());
         const double started = audio_seconds();
+        static double ended = started;  // when the last picture's wait was over
+        drop_rate(started - ended);
         const double frequency = static_cast<double>(SDL_GetPerformanceFrequency());
-        const double steer = std::clamp((g_pipe->queued_ms() - kSteerMs) / kSteerMs * 0.02, -0.01, 0.01);
+        const double queued = g_pipe->queued_ms();
+        // Jumanji Recomp: after a slow moment the sound that is waiting is made up for within half a second (up to 15% faster), not within five
+        constexpr double kLowMs = 88.0;
+        const double steer = std::clamp((queued - kSteerMs) / kSteerMs * 0.02, -0.01, 0.01) - std::clamp((kLowMs - queued) / kLowMs * 0.3, 0.0, 0.14);
         const auto period = static_cast<std::uint64_t>(frequency / ps2::refresh_rate() * (1.0 + steer));
         const std::uint64_t now = SDL_GetPerformanceCounter();
         // more than two frames behind (a load, a hold): start counting again from now rather than rushing to catch up
@@ -1877,6 +1925,7 @@ void pace() {
         const double hold = audio_seconds();
         while (g_pipe->queued_ms() > 3.0 * kSteerMs && audio_seconds() - hold < 1.0) SDL_Delay(1);
         const double waited = audio_seconds() - started;
+        ended = started + waited;
         g_pipe->note_wait(waited);
         note_audio();
         if (audio_seconds() - hold >= 1.0) {
@@ -1949,9 +1998,8 @@ double resident_mb() {
 // heavy one, or after a pause to load) the rate goes there within seconds, at once as far as that says; near the limit it climbs a step at a
 // time and waits longer after each try that failed. (Steps of ten every 8 to 60 seconds, as it was first, left a fast PC near 75 for minutes.)
 void adapt_rate(double fps) {
-    static int slow = 0, good = 0, hold = 8, skip = 3;
+    auto &[slow, good, hold, skip, failed] = g_adapt;
     static std::uint64_t waited = 0;
-    static double failed = 0.0;  // the busiest thread's work per refresh in the scene that was too much
     const double busy = ps2::busiest_thread();
     const double spare = static_cast<double>(g_waited - waited) / static_cast<double>(SDL_GetPerformanceFrequency());
     waited = g_waited;
@@ -1965,7 +2013,7 @@ void adapt_rate(double fps) {
         --skip;
         return;
     }
-    static const int steps[] = {30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, 100, 110, 120, 132, 144, 165, 180, 200, 220, 240};
+    const auto &steps = kRateSteps;
     if (fps < now * 0.97) {
         good = 0;
         if (++slow < 2 || now <= steps[0]) return;

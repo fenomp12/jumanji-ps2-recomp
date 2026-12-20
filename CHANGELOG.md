@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- Fixed: the maze minigame (the one with the lions) ran too fast above 50 fps. It now plays at its original speed at any frame rate, with smooth movement
+- Fixed: the sound slowed down when the board came into view, on entering the game and after a minigame
+- Checked: the other 11 minigames and the board move at the same speed at 50, 100 and 200 fps
+
 ## 1.0.0
 
 The first public release.

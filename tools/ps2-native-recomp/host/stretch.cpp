@@ -300,10 +300,14 @@ double SoundPipe::choose_tempo(double now, double waiting_ms) {
     const double rate = rate_.load(std::memory_order_relaxed), gap = frame_gap_.load(std::memory_order_relaxed);
     const double last = last_push_.load(std::memory_order_relaxed), s_min = 1.0 / config_.max_ratio;
     if (last >= 0.0 && now - last > kHeld) return 1.0;  // the game is held (a window dragged, a message box): what is left plays out at the plain speed
+    // Jumanji Recomp: plain copying needs no look ahead, so as long as what is waiting lasts over the longest recent frame there is nothing to
+    // stretch for yet (the picture rate gives way within that time, window.cpp drop_rate)
+    if (!stretcher_.stretching() && waiting_ms >= std::max(kFloorMs, gap * 1000.0 + 14.0)) return 1.0;
     double s = 1.0;
     if (rate < kHealthy) s = rate + (level_ms_ - config_.target_ms) / 1000.0 / kTrimSeconds;
     // do not plan to use more than what is waiting lasts for until the longest recent frame is done
-    if (gap > 0.0) s = std::min(s, std::max(0.0, waiting_ms - kFloorMs) / 1000.0 / gap);
+    // (Jumanji Recomp: twice as slow at most for that: it went to the limit for a tenth of a second, which is heard more than it helps)
+    if (gap > 0.0) s = std::min(s, std::max(0.5, std::max(0.0, waiting_ms - kFloorMs) / 1000.0 / gap));
     s = std::max(s_min, std::min(1.0, s));
     if (!stretcher_.stretching() && s > kEnter) s = 1.0;
     return s;
